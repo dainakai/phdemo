@@ -158,6 +158,7 @@ function analysis()
     # Configuration
     date = "20250121"
     scenenum = 10
+    windowsize = 5
     data_dir = joinpath(date, "03_particles", "C000H001S"*lpad(scenenum, 4, '0'))
     output_dir = joinpath(date, "06_analysis", "C000H001S"*lpad(scenenum, 4, '0'))
     mkpath(output_dir)
@@ -169,7 +170,8 @@ function analysis()
     dicts = ParticleHolography.dictload.(json_files)
 
     # Create connection graphs between consecutive frames
-    graphs = [Labonte(dict1, dict2, dim3weight=1) for (dict1, dict2) in zip(dicts[1:end-1], dicts[2:end])]
+    d = 25.0
+    graphs = [Labonte(dict1, dict2, Dmax=d, R=d, dim3weight=0.01) for (dict1, dict2) in zip(dicts[1:end-1], dicts[2:end])]
 
     # Initialize paths from first graph
     paths = ParticleHolography.enum_edge(graphs[1])
@@ -180,13 +182,15 @@ function analysis()
     end
 
     # Filter short trajectories
-    filter!(path -> length(path) > 5, paths)
+    filter!(path -> length(path) > windowsize, paths)
 
     # Create full dictionary of all particle positions
     fulldict = gen_fulldict(json_files)
 
-    smoothedtraj = smoothed_traj(paths, fulldict, 5)
-    connectedpaths = reconnect_traj(paths, smoothedtraj, 3, 20, 1)
+    # return fulldict
+
+    smoothedtraj = smoothed_traj(paths, fulldict, windowsize)
+    connectedpaths = reconnect_traj(paths, smoothedtraj, 3, 10, 0.01)
 
     # Initialize data structures
     trajectory_stats = Dict{UUID,Tuple{Float64,Float64,Float64, Float64}}() # avg_diameter, avg_vx, avg_vy, avg_vz
@@ -220,7 +224,7 @@ function analysis()
         vydata = [smoothedtraj[id][6] for id in path]
         vzdata = [smoothedtraj[id][7] for id in path]
         diameterdata = [fulldict[id][end] for id in path]
-        df = DataFrame([frames, xdata, ydata, zdata, vxdata, vydata, vzdata, diameterdata], [:frame, :x, :y, :z, :vx, :vy, :vz, :diameter])
+        df = DataFrame([frames, xdata, ydata, zdata, vxdata, vydata, vzdata, diameterdata, path], [:frame, :x, :y, :z, :vx, :vy, :vz, :diameter, :uuid])
         CSV.write(joinpath(trajsavedir, "paths_$(path[1]).csv"), df)
     end
 

@@ -1,71 +1,130 @@
-# ParticleHolography.jl Demo
+# ParticleHolography.jl real-data tutorial
 
-[![Stable](https://img.shields.io/badge/docs-stable-blue.svg)](https://dainakai.github.io/ParticleHolography.jl/stable/)
-[![Dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://dainakai.github.io/ParticleHolography.jl/dev/)
+[![Tutorial smoke test](https://github.com/dainakai/phdemo/actions/workflows/CI.yml/badge.svg)](https://github.com/dainakai/phdemo/actions/workflows/CI.yml)
+[![ParticleHolography docs](https://img.shields.io/badge/ParticleHolography-v1_docs-blue)](https://dainakai.github.io/ParticleHolography.jl/dev/)
 [![DOI](https://img.shields.io/badge/DOI-10.1016/j.softx.2025.102056-blue)](https://dx.doi.org/10.1016/j.softx.2025.102056)
 
-This provides a simple demo of ParticleHolography.jl. Water droplets settling in an acrylic chamber, captured in our lab, are stored in the `20250121/00_img` folder. This demo performs analysis using phase retrieval holography, with 100 time-series images captured by two cameras.
+phdemo is the companion real-data workflow for ParticleHolography.jl v1. The
+repository contains paired droplet holograms from two cameras. One YAML file
+controls paths, optical geometry, reconstruction, detection, calibration, and
+tracking; one CLI selects CPU, Apple Metal, or NVIDIA CUDA.
 
-## Installation
-First, set up the environment. Run the following commands in Julia REPL:
-```julia
-using Pkg
-Pkg.activate(".")
-Pkg.instantiate()
+The old order-dependent commands such as `include("src/proc.jl")` were removed.
+They hard-coded the date/scene, rebuilt FFT plans per frame, duplicated CUDA
+kernels already owned by ParticleHolography.jl, and could not run on CPU/Metal.
+
+## 1. Configure
+
+Until ParticleHolography.jl v1 is registered, clone both repositories next to
+each other and develop the local package:
+
+```bash
+git clone https://github.com/dainakai/ParticleHolography.jl.git
+git clone https://github.com/dainakai/phdemo.git
+cd phdemo
+julia --project=. -e 'using Pkg; Pkg.develop(path="../ParticleHolography.jl"); Pkg.instantiate()'
 ```
 
-## Running the Demo
+After v1 is registered, `Pkg.instantiate()` is sufficient.
 
-```julia
-include("src/backrem.jl")
+Copy `configs/sample.yaml` for a new experiment. Every optical length in the
+sample is in micrometres. `front_distance` is the camera-to-near-plane distance,
+not the centre of the volume. Camera arrays use `(row, column) = (y, x)`;
+particle coordinates use `[x, y, z]`.
+
+## 2. Validate before processing
+
+```bash
+julia --project=. bin/phdemo.jl doctor --config configs/sample.yaml --backend cpu
+julia --project=. bin/phdemo.jl smoke  --config configs/sample.yaml --backend cpu
 ```
 
-Performs background removal. Processed holograms are saved in the `20250121/01_backrem` folder. The `rawmake_background_cuda` function creates a background image by taking the mode value of each pixel across 100 time-series images, then subtracts this background while preserving average luminance. Note this implementation currently only supports 8-bit images - for higher bit depths, modify line 29:
-```julia
-nimg = Int32.(reinterpret.(UInt8, img))
+`doctor` checks configuration, camera directories, paired counts, image shape,
+calibration availability, and backend loading. `smoke` crops one pair to 64×64,
+runs one phase-retrieval iteration and four reconstruction slices, thresholds,
+and dilates. It is a pipeline check, not a scientific result.
+
+The supplied repository should report 100 paired 1024×1024 frames for scene 10.
+
+## 3. Select a backend
+
+CPU requires no extra package:
+
+```bash
+julia --project=. bin/phdemo.jl smoke --backend cpu
 ```
 
-Processed images are clamped to [0,1] range using:
-```julia
-img1 .= clamp.(img1, 0.0, 1.0)
-```
-If significant pixel values fall outside this range, consider adjusting the background subtraction method or applying a global bias offset. Luminance histograms can be verified using [ImageJ](https://imagej.net/ij/).
+Install the optional package in this application environment before selecting a
+GPU:
 
-```julia
-include("src/bundle_adjustment.jl")
-```
+```bash
+julia --project=. -e 'using Pkg; Pkg.add("CUDA")'
+julia --project=. bin/phdemo.jl smoke --backend cuda
 
-Performs bundle adjustment. This corrects for in-plane rotation and translation misalignment between two simultaneous holograms. Correction coefficients are saved in the `20250121/02_calibaration` folder. When using `get_distortion_coefficients` with `verbose=true`, diagnostic images (`before_BA.png`, `after_BA.png`, `adjusted_image.png`) are generated in the project root:
-- `before_BA.png`: Pre-calibration images with displacement vector map. The vector map should show clean, continuous patterns rotating about the image center.
-- `after_BA.png`: Post-calibration images with vector map. Calibration would be successful when the console-reported error falls below 0.2.
-
-This process uses a calibration plate (70µm random dot pattern on glass in sample data) positioned at the measurement volume center. Vector maps are created from Gabor-reconstructed holograms, with bundle adjustment solving normal equations to minimize total displacement magnitudes of the vector map. See [documentation](https://dainakai.github.io/ParticleHolography.jl/dev/tutorials/pr/#bundle_adjustment) for details.
-
-```julia
-include("src/proc.jl")
+# Apple-silicon Mac, macOS 14+
+julia --project=. -e 'using Pkg; Pkg.add("Metal")'
+julia --project=. bin/phdemo.jl smoke --backend metal
 ```
 
-Performs particle detection using phase retrieval holography. Detected particles are saved frame-by-frame in `20250121/03_particles`, x-y plane projections of the reconstruction volume in `20250121/05_xyproj`, and binarized images in `20250121/04_bin`.
+The processing implementation is identical after `select_backend`; only the
+backend flag changes.
 
-Processing parameters are configured in `variables.yaml` within the `20250121` directory. Key differences from the tutorial documentation:
-1. `particle_coor_diams`: Extends particle detection to estimate diameters using Otsu's thresholding on reconstructed (pre-binarization) voxel data (bounding box + focal plane), making results independent of the `threshold` parameter
-2. `cu_dilate`: CUDA-accelerated morphological dilation enhances contrast for Tamura-based focus detection by expanding binarized regions
- 
-```julia
-include("src/plotwithnopostproc.jl")
-```
-Shows the `particleplot` of detected particles. See [Animated ParticlePlot](https://dainakai.github.io/ParticleHolography.jl/dev/usage/animplot/#Animated-ParticlePlot) for details.
+## 4. Pipeline stages
 
-```julia
-include("src/particle_analysis.jl")
+### Background removal
+
+```bash
+julia --project=. bin/phdemo.jl background --config configs/sample.yaml
 ```
 
-Performs particle tracking using Savitzky-Golay filtering for trajectory smoothing and velocity estimation. Trajectories shorter than 5 frames are excluded as statistically insignificant. Results are saved in `20250121/06_analysis` and `20250121/07_trajectories`.
+This estimates an 8-bit per-pixel mode using bounded host memory, subtracts it
+while preserving mean brightness, and writes `01_bkgrem`. Set
+`use_background_removed: true` afterward. `--limit N` changes the number of
+frames used to estimate the background, not the scientific processing method.
 
-```julia
-include("src/plotwithpostproc.jl")
+### Camera calibration
+
+```bash
+julia --project=. bin/phdemo.jl calibrate --config configs/sample.yaml --backend cuda
 ```
 
-Visualizes particle tracking results with color-coded trajectories and smoothed paths using post-processed data, compared to the raw visualization in `plotwithnopostproc.jl`.
+This reconstructs the calibration pair, calculates the existing brute-force PIV
+map, and saves 12 quadratic coefficients under `02_calibration`. CUDA accelerates
+PIV; CPU and Metal use the CPU reference and can take a long time. Add
+`--verbose` after installing Plots.jl to save vector-field diagnostics; the CLI
+loads it automatically.
 
-`Allclean.sh` can be used to clean up the project directory by removing all generated files except for the original images.
+### Phase retrieval, volume reconstruction, and detection
+
+```bash
+julia --project=. bin/phdemo.jl process --config configs/sample.yaml --backend cuda
+```
+
+`PhaseRetrievalPlan` and `ReconstructionPlan` are built once and reused for all
+frames. Outputs are:
+
+- `03_particles/<scene>/*.json`: `[x, y, z, diameter]` dictionaries;
+- `04_bin/<scene>/*.png`: thresholded minimum-intensity projections;
+- `05_xyproj/<scene>/*.png`: minimum-intensity projections.
+
+A 1024×1024×1024 Float32 volume is about 4 GiB before FFT work buffers. Run
+`smoke` first and see the package's performance/memory guide.
+
+### Tracking
+
+```bash
+julia --project=. bin/phdemo.jl track --config configs/sample.yaml
+```
+
+This applies ParticleHolography.jl's Labonté correspondence stage and writes
+`trajectory_paths.json` plus `all_particles.json` under `07_trajectories`.
+Scene-specific smoothing or velocity analysis can consume these explicit files
+without being entangled with reconstruction.
+
+## 5. Where to learn the science
+
+- [10-minute CPU quickstart](https://dainakai.github.io/ParticleHolography.jl/dev/getting-started/quickstart/)
+- [Parameters and units](https://dainakai.github.io/ParticleHolography.jl/dev/getting-started/parameters/)
+- [Inline holography theory](https://dainakai.github.io/ParticleHolography.jl/dev/whats_inline_holography/)
+- [Detection and tracking](https://dainakai.github.io/ParticleHolography.jl/dev/guides/detection-tracking/)
+- [Troubleshooting](https://dainakai.github.io/ParticleHolography.jl/dev/troubleshooting/)

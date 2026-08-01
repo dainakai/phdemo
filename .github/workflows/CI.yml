@@ -1,0 +1,36 @@
+name: Tutorial smoke test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      particle_holography_rev:
+        description: ParticleHolography.jl branch, tag, or SHA
+        default: main
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  cpu-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1.12'
+      - uses: julia-actions/cache@v3
+      - name: Configure package and tutorial
+        shell: julia --project=. --color=yes {0}
+        env:
+          PARTICLE_HOLOGRAPHY_REV: ${{ inputs.particle_holography_rev || 'main' }}
+        run: |
+          using Pkg
+          Pkg.develop(url="https://github.com/dainakai/ParticleHolography.jl", rev=ENV["PARTICLE_HOLOGRAPHY_REV"])
+          Pkg.instantiate()
+      - name: Run CPU doctor and smoke tests
+        run: julia --project=. --startup-file=no test/runtests.jl

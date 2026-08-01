@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       particle_holography_rev:
-        description: ParticleHolography.jl branch, tag, or SHA
-        default: main
-        required: true
+        description: Optional ParticleHolography.jl branch, tag, or SHA override
+        default: ''
+        required: false
 
 permissions:
   contents: read
@@ -27,10 +27,16 @@ jobs:
       - name: Configure package and tutorial
         shell: julia --project=. --color=yes {0}
         env:
-          PARTICLE_HOLOGRAPHY_REV: ${{ inputs.particle_holography_rev || 'main' }}
+          PARTICLE_HOLOGRAPHY_REV: ${{ inputs.particle_holography_rev }}
         run: |
           using Pkg
-          Pkg.develop(url="https://github.com/dainakai/ParticleHolography.jl", rev=ENV["PARTICLE_HOLOGRAPHY_REV"])
+          rev = strip(get(ENV, "PARTICLE_HOLOGRAPHY_REV", ""))
+          if !isempty(rev)
+              Pkg.develop(
+                  url="https://github.com/dainakai/ParticleHolography.jl",
+                  rev=rev,
+              )
+          end
           Pkg.instantiate()
       - name: Run CPU doctor and smoke tests
         run: julia --project=. --startup-file=no test/runtests.jl

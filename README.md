@@ -1,7 +1,7 @@
 # ParticleHolography.jl real-data tutorial
 
 [![Tutorial smoke test](https://github.com/dainakai/phdemo/actions/workflows/CI.yml/badge.svg)](https://github.com/dainakai/phdemo/actions/workflows/CI.yml)
-[![ParticleHolography docs](https://img.shields.io/badge/ParticleHolography-v1_docs-blue)](https://dainakai.github.io/ParticleHolography.jl/dev/)
+[![ParticleHolography docs](https://img.shields.io/badge/ParticleHolography-v1_docs-blue)](https://dainakai.github.io/ParticleHolography.jl/stable/)
 [![DOI](https://img.shields.io/badge/DOI-10.1016/j.softx.2025.102056-blue)](https://dx.doi.org/10.1016/j.softx.2025.102056)
 
 phdemo is the companion real-data workflow for ParticleHolography.jl v1. The
@@ -13,10 +13,21 @@ The old order-dependent commands such as `include("src/proc.jl")` were removed.
 They hard-coded the date/scene, rebuilt FFT plans per frame, duplicated CUDA
 kernels already owned by ParticleHolography.jl, and could not run on CPU/Metal.
 
-## 1. Configure
+## 1. Install and configure
 
-Until ParticleHolography.jl v1 is registered, clone both repositories next to
-each other and develop the local package:
+After ParticleHolography.jl v1 is registered, clone only this tutorial and let
+its `Project.toml` resolve a compatible v1 release:
+
+```bash
+git clone https://github.com/dainakai/phdemo.git
+cd phdemo
+julia --project=. -e 'using Pkg; Pkg.instantiate()'
+```
+
+Cloning ParticleHolography.jl is not part of normal installation.
+
+To test both repositories before release or develop them together, clone them
+as siblings and override the registered dependency locally:
 
 ```bash
 git clone https://github.com/dainakai/ParticleHolography.jl.git
@@ -24,8 +35,6 @@ git clone https://github.com/dainakai/phdemo.git
 cd phdemo
 julia --project=. -e 'using Pkg; Pkg.develop(path="../ParticleHolography.jl"); Pkg.instantiate()'
 ```
-
-After v1 is registered, `Pkg.instantiate()` is sufficient.
 
 Copy `configs/sample.yaml` for a new experiment. Every optical length in the
 sample is in micrometres. `front_distance` is the camera-to-near-plane distance,
@@ -40,9 +49,11 @@ julia --project=. bin/phdemo.jl smoke  --config configs/sample.yaml --backend cp
 ```
 
 `doctor` checks configuration, camera directories, paired counts, image shape,
-calibration availability, and backend loading. `smoke` crops one pair to 64×64,
-runs one phase-retrieval iteration and four reconstruction slices, thresholds,
-and dilates. It is a pipeline check, not a scientific result.
+calibration availability, backend loading, and the estimated memory required by
+the configured volume and MinIP.
+`smoke` crops one pair to 64×64, runs one phase-retrieval iteration and four
+reconstruction slices, thresholds, and dilates.
+It is a pipeline check, not a scientific result.
 
 The supplied repository should report 100 paired 1024×1024 frames for scene 10.
 
@@ -66,7 +77,8 @@ julia --project=. -e 'using Pkg; Pkg.add("Metal")'
 julia --project=. bin/phdemo.jl smoke --backend metal
 ```
 
-The processing implementation is identical after `select_backend`; only the
+`select_backend` sets ParticleHolography's process-wide default.
+The processing implementation is identical after that one selection; only the
 backend flag changes.
 
 ## 4. Pipeline stages
@@ -101,14 +113,19 @@ julia --project=. bin/phdemo.jl process --config configs/sample.yaml --backend c
 ```
 
 `PhaseRetrievalPlan` and `ReconstructionPlan` are built once and reused for all
-frames. Outputs are:
+frames.
+The `Float32` reconstruction volume and `N0f8` MinIP are produced together in
+one depth scan.
+Outputs are:
 
 - `03_particles/<scene>/*.json`: `[x, y, z, diameter]` dictionaries;
 - `04_bin/<scene>/*.png`: thresholded minimum-intensity projections;
 - `05_xyproj/<scene>/*.png`: minimum-intensity projections.
 
-A 1024×1024×1024 Float32 volume is about 4 GiB before FFT work buffers. Run
-`smoke` first and see the package's performance/memory guide.
+A 1024×1024×1024 `Float32` volume is about 4 GiB before FFT work buffers.
+The plan performs a conservative host, CUDA VRAM, or Metal unified-memory
+preflight and stops before allocation when the estimate is unsafe.
+Run `doctor` and `smoke` first, then see the package's performance/memory guide.
 
 ### Tracking
 
@@ -123,8 +140,8 @@ without being entangled with reconstruction.
 
 ## 5. Where to learn the science
 
-- [10-minute CPU quickstart](https://dainakai.github.io/ParticleHolography.jl/dev/getting-started/quickstart/)
-- [Parameters and units](https://dainakai.github.io/ParticleHolography.jl/dev/getting-started/parameters/)
-- [Inline holography theory](https://dainakai.github.io/ParticleHolography.jl/dev/whats_inline_holography/)
-- [Detection and tracking](https://dainakai.github.io/ParticleHolography.jl/dev/guides/detection-tracking/)
-- [Troubleshooting](https://dainakai.github.io/ParticleHolography.jl/dev/troubleshooting/)
+- [10-minute CPU quickstart](https://dainakai.github.io/ParticleHolography.jl/stable/getting-started/quickstart/)
+- [Parameters and units](https://dainakai.github.io/ParticleHolography.jl/stable/getting-started/parameters/)
+- [Inline holography theory](https://dainakai.github.io/ParticleHolography.jl/stable/whats_inline_holography/)
+- [Detection and tracking](https://dainakai.github.io/ParticleHolography.jl/stable/guides/detection-tracking/)
+- [Troubleshooting](https://dainakai.github.io/ParticleHolography.jl/stable/troubleshooting/)

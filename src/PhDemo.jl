@@ -224,9 +224,14 @@ function doctor(config::DemoConfig; backend_name=:cpu, io::IO=stdout)
     println(io, "paired frames: ", length(pairs))
     println(io, "image shape:   ", size(first1))
     println(io, "backend:       ", ParticleHolography.backend_name(selected))
+    request = ReconstructionRequest(config.slices;
+                                    volume=Float32,
+                                    min_projection=N0f8)
+    memory = memory_diagnostic(selected, size(first1), request)
+    println(io, "memory check:  ", memory)
     println(io, "calibration:   ", isfile(coefficient_path(config)) ? "available" : "not generated")
     return (backend=selected, frame_count=length(pairs), image_size=size(first1),
-            calibration=isfile(coefficient_path(config)))
+            calibration=isfile(coefficient_path(config)), memory)
 end
 
 """Run one cropped frame pair through phase retrieval and reconstruction."""
@@ -237,22 +242,26 @@ function smoke(config::DemoConfig; backend_name=:cpu)
     image1 = _center_crop(load_gray2float(first_pair[1]), config.smoke_size)
     image2 = _center_crop(load_gray2float(first_pair[2]), config.smoke_size)
     n = size(image1, 1)
-    sqrt_part = transfer_sqrt(selected, n, config.wavelength, config.pixel_pitch)
-    forward = transfer(selected, config.phase_distance, config.wavelength, sqrt_part)
-    backward = transfer(selected, -config.phase_distance, config.wavelength, sqrt_part)
-    front = transfer(selected, -config.front_distance, config.wavelength, sqrt_part)
-    step = transfer(selected, -config.slice_spacing, config.wavelength, sqrt_part)
-    retrieved = phase_retrieval(PhaseRetrievalPlan(selected, forward, backward),
+    grid = propagation_grid(n, config.wavelength, config.pixel_pitch)
+    forward = propagation_kernel(config.phase_distance, config.wavelength, grid)
+    backward = propagation_kernel(-config.phase_distance, config.wavelength, grid)
+    front = propagation_kernel(-config.front_distance, config.wavelength, grid)
+    step = propagation_kernel(-config.slice_spacing, config.wavelength, grid)
+    retrieved = phase_retrieval(PhaseRetrievalPlan(forward, backward),
                                 image1, image2; iterations=min(config.phase_iterations, 1))
-    volume, projection = reconstruct_and_projection(
-        ReconstructionPlan(selected, front, step), retrieved, config.smoke_slices)
+    request = ReconstructionRequest(config.smoke_slices;
+                                    volume=Float32,
+                                    min_projection=N0f8)
+    result = reconstruct(ReconstructionPlan(front, step; request), retrieved)
+    volume, projection = result.volume, result.min_projection
     binary = volume .<= config.threshold
     for _ in 1:config.dilations
         binary = dilate(binary)
     end
-    synchronize_backend(selected)
+    synchronize_backend()
     summary = (backend=ParticleHolography.backend_name(selected),
                input_size=size(image1), volume_size=size(volume),
+               volume_type=eltype(volume), projection_type=eltype(projection),
                projection_extrema=extrema(to_host(projection)),
                foreground_voxels=count(to_host(binary)))
     println("smoke test passed: ", summary)
@@ -290,24 +299,24 @@ function calibrate(config::DemoConfig; backend_name=:cpu, verbose::Bool=false)
     image1 = load_gray2float(pair[1])
     image2 = load_gray2float(pair[2])
     n = size(image1, 1)
-    sqrt_part = transfer_sqrt(selected, n, config.wavelength, config.pixel_pitch)
-    step = transfer(selected, -config.calibration_slice_spacing,
-                    config.wavelength, sqrt_part)
-    front1 = transfer(selected, -config.calibration_distance,
-                     config.wavelength, sqrt_part)
-    front2 = transfer(selected, -(config.calibration_distance + config.phase_distance),
-                     config.wavelength, sqrt_part)
-    projection1 = xyprojection(ReconstructionPlan(selected, front1, step),
-                               gabor_wavefront(selected, image1), config.calibration_slices)
-    projection2 = xyprojection(ReconstructionPlan(selected, front2, step),
-                               gabor_wavefront(selected, image2), config.calibration_slices)
+    grid = propagation_grid(n, config.wavelength, config.pixel_pitch)
+    step = propagation_kernel(-config.calibration_slice_spacing,
+                              config.wavelength, grid)
+    front1 = propagation_kernel(-config.calibration_distance,
+                                config.wavelength, grid)
+    front2 = propagation_kernel(-(config.calibration_distance + config.phase_distance),
+                                config.wavelength, grid)
+    projection1 = xyprojection(ReconstructionPlan(front1, step),
+                               gabor_wavefront(image1), config.calibration_slices)
+    projection2 = xyprojection(ReconstructionPlan(front2, step),
+                               gabor_wavefront(image2), config.calibration_slices)
     host1, host2 = to_host(projection1), to_host(projection2)
     directory = dirname(coefficient_path(config))
     mkpath(directory)
     _save_gray(joinpath(directory, "camera1_projection.png"), host1)
     _save_gray(joinpath(directory, "camera2_projection.png"), host2)
     coefficients = get_distortion_coefficients(host1, host2;
-        backend=selected, verbose, save_dir=directory,
+        verbose, save_dir=directory,
         grid_size=config.grid_size,
         interrogation_size=config.interrogation_size,
         search_size=config.search_size,
@@ -335,13 +344,16 @@ function process_frames(config::DemoConfig; backend_name=:cpu,
     coefficients = _load_coefficients(config)
     first_image = load_gray2float(first(pairs)[1])
     n = size(first_image, 1)
-    sqrt_part = transfer_sqrt(selected, n, config.wavelength, config.pixel_pitch)
-    phase_forward = transfer(selected, config.phase_distance, config.wavelength, sqrt_part)
-    phase_backward = transfer(selected, -config.phase_distance, config.wavelength, sqrt_part)
-    front = transfer(selected, -config.front_distance, config.wavelength, sqrt_part)
-    step = transfer(selected, -config.slice_spacing, config.wavelength, sqrt_part)
-    phase_plan = PhaseRetrievalPlan(selected, phase_forward, phase_backward)
-    reconstruction_plan = ReconstructionPlan(selected, front, step)
+    grid = propagation_grid(n, config.wavelength, config.pixel_pitch)
+    phase_forward = propagation_kernel(config.phase_distance, config.wavelength, grid)
+    phase_backward = propagation_kernel(-config.phase_distance, config.wavelength, grid)
+    front = propagation_kernel(-config.front_distance, config.wavelength, grid)
+    step = propagation_kernel(-config.slice_spacing, config.wavelength, grid)
+    phase_plan = PhaseRetrievalPlan(phase_forward, phase_backward)
+    request = ReconstructionRequest(config.slices;
+                                    volume=Float32,
+                                    min_projection=N0f8)
+    reconstruction_plan = ReconstructionPlan(front, step; request)
     directories = _processing_directories(config)
     mkpath.(values(directories))
 
@@ -350,8 +362,8 @@ function process_frames(config::DemoConfig; backend_name=:cpu,
         image2 = quadratic_distortion_correction(load_gray2float(pair[2]), coefficients)
         wavefront = phase_retrieval!(phase_plan, image1, image2;
                                     iterations=config.phase_iterations)
-        volume, projection = reconstruct_and_projection(reconstruction_plan,
-                                                        wavefront, config.slices)
+        reconstruction = reconstruct(reconstruction_plan, wavefront)
+        volume, projection = reconstruction.volume, reconstruction.min_projection
         binary = volume .<= config.threshold
         for _ in 1:config.dilations
             binary = dilate(binary)

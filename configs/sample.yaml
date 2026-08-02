@@ -1,0 +1,39 @@
+dataset_root: ../20250121
+scene: 10
+calibration_scene: 8
+camera1_prefix: C002H001S
+camera2_prefix: C001H001S
+raw_stage: 00_img
+background_stage: 01_bkgrem
+use_background_removed: false
+
+optical:
+  wavelength: 0.6328          # μm
+  pixel_pitch: 10.0           # μm / pixel
+  front_distance: 78450.0     # μm, near edge of reconstruction volume
+  calibration_distance: 129650.0
+  slice_spacing: 100.0        # μm
+  slices: 1024
+  phase_distance: 64800.0     # μm between hologram planes
+
+processing:
+  phase_iterations: 6
+  threshold_8bit: 20
+  dilations: 2
+  background_frames: 100
+
+calibration:
+  slice_spacing: 10.0
+  slices: 10
+  grid_size: 128
+  interrogation_size: 128
+  search_size: 256
+
+smoke:
+  image_size: 64
+  slices: 4
+
+tracking:
+  max_distance: 50.0
+  dim3weight: 1.0
+  minimum_length: 5

@@ -1,0 +1,44 @@
+name: Tutorial smoke test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      particle_holography_rev:
+        description: Optional ParticleHolography.jl branch, tag, or SHA override
+        default: ''
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  cpu-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1.12'
+      - uses: julia-actions/cache@v3
+      - name: Configure package and tutorial
+        shell: julia --project=. --color=yes {0}
+        env:
+          # Until v1 is registered, PRs test against its upstream release branch.
+          # Pushes to main continue to resolve the registered Project.toml compat.
+          PARTICLE_HOLOGRAPHY_REV: ${{ inputs.particle_holography_rev || (github.event_name == 'pull_request' && github.head_ref == 'codex/v1.0.0' && 'codex/v1.0.0') || '' }}
+        run: |
+          using Pkg
+          rev = strip(get(ENV, "PARTICLE_HOLOGRAPHY_REV", ""))
+          if !isempty(rev)
+              Pkg.add(Pkg.PackageSpec(
+                  url="https://github.com/dainakai/ParticleHolography.jl",
+                  rev=rev,
+              ))
+          end
+          Pkg.instantiate()
+      - name: Run CPU doctor and smoke tests
+        run: julia --project=. --startup-file=no test/runtests.jl

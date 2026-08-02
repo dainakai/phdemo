@@ -27,7 +27,9 @@ jobs:
       - name: Configure package and tutorial
         shell: julia --project=. --color=yes {0}
         env:
-          PARTICLE_HOLOGRAPHY_REV: ${{ inputs.particle_holography_rev }}
+          # Until v1 is registered, PRs test against its upstream release branch.
+          # Pushes to main continue to resolve the registered Project.toml compat.
+          PARTICLE_HOLOGRAPHY_REV: ${{ inputs.particle_holography_rev || (github.event_name == 'pull_request' && github.head_ref == 'codex/v1.0.0' && 'codex/v1.0.0') || '' }}
         run: |
           using Pkg
           rev = strip(get(ENV, "PARTICLE_HOLOGRAPHY_REV", ""))

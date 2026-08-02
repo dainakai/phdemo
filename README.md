@@ -71,10 +71,10 @@ julia --project=. -e 'using Pkg; Pkg.instantiate()'
 公開前に[ParticleHolography.jl PR #90](https://github.com/dainakai/ParticleHolography.jl/pull/90)と組み合わせて確認する場合だけ、開発版を一時的に指定します。
 
 ```bash
-julia --project=. -e 'using Pkg; Pkg.develop(url="https://github.com/dainakai/ParticleHolography.jl", rev="codex/v1.0.0"); Pkg.instantiate()'
+julia --project=. -e 'using Pkg; Pkg.add(Pkg.PackageSpec(url="https://github.com/dainakai/ParticleHolography.jl", rev="codex/v1.0.0")); Pkg.instantiate()'
 ```
 
-この指定はローカルの`Manifest.toml`だけを変更します。
+この操作で生成されるローカルの`Manifest.toml`はGitの追跡対象外です。
 通常利用では実行しないでください。
 
 ## 最初の動作確認
@@ -319,7 +319,7 @@ smoke(config; backend_name=:cpu)
 ### `ParticleHolography` v1を解決できない
 
 v1がまだGeneralレジストリへ登録されていない場合は、[v1公開前のPRを試す場合](#v1公開前のprを試す場合)の開発版指定を使ってください。
-公開後は`Pkg.develop`を使わず、`Pkg.instantiate()`だけで導入できます。
+公開後は開発版を追加せず、`Pkg.instantiate()`だけで導入できます。
 
 ### 入力画像が見つからない
 

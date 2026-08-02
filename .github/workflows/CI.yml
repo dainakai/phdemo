@@ -34,10 +34,10 @@ jobs:
           using Pkg
           rev = strip(get(ENV, "PARTICLE_HOLOGRAPHY_REV", ""))
           if !isempty(rev)
-              Pkg.develop(
+              Pkg.add(Pkg.PackageSpec(
                   url="https://github.com/dainakai/ParticleHolography.jl",
                   rev=rev,
-              )
+              ))
           end
           Pkg.instantiate()
       - name: Run CPU doctor and smoke tests
